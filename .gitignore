@@ -73,3 +73,6 @@ git_push.sh
 
 #Intellij
 .idea/
+# sjbot cached market data
+data_cache/
+sjbot/reports/*.csv
