@@ -18,7 +18,8 @@ Files:
 - `universe.py`: 68 liquid F&O stocks with sectors, ISIN keys from the Upstox instrument master
 - `strategies/orb_momentum.py`: portfolio intraday simulator, option model, costs
 - `backtest.py`: generic single-instrument bar backtester (signals -> trades, stats)
-- `run_orb.py`: runs variants, null model and sensitivity, writes the report
+- `run_orb.py`: runs variants, null model and sensitivity, writes `reports/`
+- `diagnostics.py`: forward spot returns after v1 entries, plain-ORB baseline
 - `REPORT.md`: results of the last full run
 
 Premiums are modelled with Black-Scholes (no free option price history), so

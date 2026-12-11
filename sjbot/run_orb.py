@@ -104,6 +104,7 @@ def main():
     print(f"loaded {len(stocks)} stocks, {n_days} days in {time.time() - t0:.0f}s", flush=True)
 
     base = orb.Params()
+    HOLD = orb.variant(base, version="v1", fail_level="none", time_stop_bars=10_000, trail_after=10.0)
     runs = {
         "v1": orb.variant(base, version="v1"),
         "v2": orb.variant(base, version="v2"),
@@ -116,6 +117,11 @@ def main():
             "v1_ivcrush10": orb.variant(base, version="v1", iv_crush=0.10),
             "v2_slip1pct": orb.variant(base, version="v2", slippage=0.01),
             "v2_ivcrush10": orb.variant(base, version="v2", iv_crush=0.10),
+            # exploratory, chosen after seeing the forward-return check: same
+            # entries, no failed-breakout / time-stop / early trail exits
+            "v1_hold": HOLD,
+            "v1_hold_slip1pct": orb.variant(HOLD, slippage=0.01),
+            "v1_hold_ivcrush10": orb.variant(HOLD, iv_crush=0.10),
         })
 
     results, trades = {}, {}
@@ -127,22 +133,23 @@ def main():
         t.to_csv(OUT / f"trades_{name}.csv", index=False)
         print(f"{name}: {results[name].get('trades')} trades, avg R {results[name].get('avg_R')}, "
               f"net {results[name].get('net_pnl_inr')} ({time.time() - t1:.0f}s)", flush=True)
-        if name in ("v1", "v2"):
+        if name in ("v1", "v2", "v1_hold"):
             gaps = (log["status"] == "gap_skip").sum() if not log.empty else 0
             results[name]["days_skipped_gap"] = int(gaps)
             results[name]["by_year"] = by_year(t, p).reset_index().to_dict(orient="records")
 
     if not a.quick:
-        pool = []
-        for s in range(a.null_runs):
-            p = orb.variant(base, version="v1", select="random", confirm="random_time", seed=100 + s)
-            t, _ = orb.run(stocks, panel, nifty, sectors, vix, p)
-            pool.append(t)
-            print(f"null run {s}: {len(t)} trades, avg R {t['R'].mean():.3f}", flush=True)
-        pool = pd.concat(pool)
-        results["null_random_entry"] = summarize(pool, base, n_days * a.null_runs)
-        results["null_test_v1"] = null_test(trades["v1"], pool)
-        results["null_test_v2"] = null_test(trades["v2"], pool)
+        for tag, cfg, tests in (("", base, ("v1", "v2")), ("_hold", HOLD, ("v1_hold",))):
+            pool = []
+            for s in range(a.null_runs):
+                p = orb.variant(cfg, version="v1", select="random", confirm="random_time", seed=100 + s)
+                t, _ = orb.run(stocks, panel, nifty, sectors, vix, p)
+                pool.append(t)
+                print(f"null{tag} run {s}: {len(t)} trades, avg R {t['R'].mean():.3f}", flush=True)
+            pool = pd.concat(pool)
+            results[f"null_random_entry{tag}"] = summarize(pool, cfg, n_days * a.null_runs)
+            for name in tests:
+                results[f"null_test_{name}"] = null_test(trades[name], pool)
 
     (OUT / "results.json").write_text(json.dumps(results, indent=2, default=str))
     print(json.dumps(results, indent=2, default=str))

@@ -60,7 +60,7 @@ class Params:
     # exits
     hard_stop: float = 0.30             # option premium stop (fraction) = 1R
     partial_r: float = 1.5              # book 50% at +1.5R
-    fail_level: str = "edge"            # edge: close back inside OR edge | mid: OR midpoint
+    fail_level: str = "edge"            # edge: back inside OR | mid: OR midpoint | none: off
     time_stop_bars: int = 4
     time_stop_min_gain: float = 0.08
     trail_after: float = 0.15
@@ -462,6 +462,8 @@ def run(stocks: dict, panel: pd.DataFrame, nifty: pd.DataFrame, sectors: dict,
                         lvl_c = pos.orh if p.fail_level == "edge" else 0.5 * (pos.orh + pos.orl)
                         lvl_p = pos.orl if p.fail_level == "edge" else 0.5 * (pos.orh + pos.orl)
                         failed = (c < vw or c < lvl_c) if pos.call else (c > vw or c > lvl_p)
+                    if p.fail_level == "none":
+                        failed = False
                     if failed:
                         pos.pending = "failed_breakout"
                     elif held >= p.time_stop_bars and pos.peak < p.time_stop_min_gain:
