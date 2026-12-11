@@ -1,7 +1,9 @@
 """NSE morning momentum: 15-min ORB + relative strength + RVOL, traded with
 stock options (CE for longs, PE for shorts). Portfolio-level intraday simulator.
 
-Rules follow the strategy spec in sjbot/STRATEGY.md. Two rule sets:
+Rules follow the strategy spec in sjbot/STRATEGY.md. Exits default to
+holding until 15:15 (exit_mode="hold"); exit_mode="spec" restores the
+original exits. Two entry rule sets:
 
   v1  baseline: regime filter (VIX, Nifty gap), 09:30 scan (OR height,
       RVOL, VWAP side, range position, RS vs Nifty), momentum score, top 4
@@ -60,7 +62,10 @@ class Params:
     # exits
     hard_stop: float = 0.30             # option premium stop (fraction) = 1R
     partial_r: float = 1.5              # book 50% at +1.5R
-    fail_level: str = "edge"            # edge: back inside OR | mid: OR midpoint | none: off
+    exit_mode: str = "hold"             # hold: hard stop, 50% at 1.5R + BE + 9-EMA runner, else 15:15
+                                        # hold_pure: hard stop or 15:15 only
+                                        # spec: original Gemini exits (failed breakout, time stop, trail)
+    fail_level: str = "edge"            # spec mode: edge = back inside OR | mid = OR midpoint
     time_stop_bars: int = 4
     time_stop_min_gain: float = 0.08
     trail_after: float = 0.15
@@ -440,7 +445,7 @@ def run(stocks: dict, panel: pd.DataFrame, nifty: pd.DataFrame, sectors: dict,
                            "breakeven" if pos.partial else "hard_stop", p)
                     realized += _pnl(pos, day, p)
                     continue
-                if hi_hit and not pos.partial:
+                if hi_hit and not pos.partial and p.exit_mode != "hold_pure":
                     fill = pos.tgt_spot if first else (max(st.o[k], pos.tgt_spot) if pos.call else min(st.o[k], pos.tgt_spot))
                     pos.partial = True
                     pos.partial_px = bs_price(fill, pos.K, T, sig_now, p.rate, pos.call) * (1 - p.slippage)
@@ -452,18 +457,18 @@ def run(stocks: dict, panel: pd.DataFrame, nifty: pd.DataFrame, sectors: dict,
                 pos.peak = max(pos.peak, gain)
                 held = k - pos.entry_k + 1
                 c, vw, ema = st.c[k], st.vwap[k], st.ema9[k]
-                if pos.partial:
+                if p.exit_mode == "hold_pure":
+                    pass
+                elif pos.partial:
                     if (pos.call and c < ema) or (not pos.call and c > ema):
                         pos.pending = "trail_9ema"
-                else:
+                elif p.exit_mode == "spec":
                     if p.confirm == "random_time":
                         failed = (c < vw) if pos.call else (c > vw)
                     else:
                         lvl_c = pos.orh if p.fail_level == "edge" else 0.5 * (pos.orh + pos.orl)
                         lvl_p = pos.orl if p.fail_level == "edge" else 0.5 * (pos.orh + pos.orl)
                         failed = (c < vw or c < lvl_c) if pos.call else (c > vw or c > lvl_p)
-                    if p.fail_level == "none":
-                        failed = False
                     if failed:
                         pos.pending = "failed_breakout"
                     elif held >= p.time_stop_bars and pos.peak < p.time_stop_min_gain:

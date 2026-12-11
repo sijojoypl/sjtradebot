@@ -103,25 +103,28 @@ def main():
     n_days = len(days)
     print(f"loaded {len(stocks)} stocks, {n_days} days in {time.time() - t0:.0f}s", flush=True)
 
-    base = orb.Params()
-    HOLD = orb.variant(base, version="v1", fail_level="none", time_stop_bars=10_000, trail_after=10.0)
+    base = orb.Params()                       # exit_mode="hold"
+    SPEC = orb.variant(base, exit_mode="spec")
+    PURE = orb.variant(base, exit_mode="hold_pure")
     runs = {
         "v1": orb.variant(base, version="v1"),
         "v2": orb.variant(base, version="v2"),
+        "v1_hold_pure": orb.variant(PURE, version="v1"),
+        "v2_hold_pure": orb.variant(PURE, version="v2"),
     }
     if not a.quick:
         runs.update({
-            "v1_ormid_stop": orb.variant(base, version="v1", fail_level="mid"),
-            "v2_ormid_stop": orb.variant(base, version="v2", fail_level="mid"),
             "v1_slip1pct": orb.variant(base, version="v1", slippage=0.01),
+            "v1_ivcrush5": orb.variant(base, version="v1", iv_crush=0.05),
             "v1_ivcrush10": orb.variant(base, version="v1", iv_crush=0.10),
+            "v1_hold_pure_slip1pct": orb.variant(PURE, version="v1", slippage=0.01),
+            "v1_hold_pure_ivcrush5": orb.variant(PURE, version="v1", iv_crush=0.05),
+            "v1_hold_pure_ivcrush10": orb.variant(PURE, version="v1", iv_crush=0.10),
             "v2_slip1pct": orb.variant(base, version="v2", slippage=0.01),
             "v2_ivcrush10": orb.variant(base, version="v2", iv_crush=0.10),
-            # exploratory, chosen after seeing the forward-return check: same
-            # entries, no failed-breakout / time-stop / early trail exits
-            "v1_hold": HOLD,
-            "v1_hold_slip1pct": orb.variant(HOLD, slippage=0.01),
-            "v1_hold_ivcrush10": orb.variant(HOLD, iv_crush=0.10),
+            # original Gemini exits, for reference
+            "v1_spec": orb.variant(SPEC, version="v1"),
+            "v2_spec": orb.variant(SPEC, version="v2"),
         })
 
     results, trades = {}, {}
@@ -133,13 +136,15 @@ def main():
         t.to_csv(OUT / f"trades_{name}.csv", index=False)
         print(f"{name}: {results[name].get('trades')} trades, avg R {results[name].get('avg_R')}, "
               f"net {results[name].get('net_pnl_inr')} ({time.time() - t1:.0f}s)", flush=True)
-        if name in ("v1", "v2", "v1_hold"):
+        if name in ("v1", "v2", "v1_hold_pure", "v2_hold_pure", "v1_spec"):
             gaps = (log["status"] == "gap_skip").sum() if not log.empty else 0
             results[name]["days_skipped_gap"] = int(gaps)
             results[name]["by_year"] = by_year(t, p).reset_index().to_dict(orient="records")
 
     if not a.quick:
-        for tag, cfg, tests in (("", base, ("v1", "v2")), ("_hold", HOLD, ("v1_hold",))):
+        for tag, cfg, tests in (("_hold", base, ("v1", "v2")),
+                                ("_hold_pure", PURE, ("v1_hold_pure", "v2_hold_pure")),
+                                ("_spec", SPEC, ("v1_spec", "v2_spec"))):
             pool = []
             for s in range(a.null_runs):
                 p = orb.variant(cfg, version="v1", select="random", confirm="random_time", seed=100 + s)
